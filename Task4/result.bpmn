@@ -1,0 +1,572 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="Definitions_OrchestrPay" targetNamespace="http://orchestrpay.example/bpmn" exporter="Camunda Modeler" exporterVersion="5.36.1">
+  <bpmn:message id="msg_review_allow" name="REVIEW_ALLOW" />
+  <bpmn:message id="msg_review_deny" name="REVIEW_DENY" />
+  <bpmn:message id="msg_post_facto_deny" name="POST_FACTO_FRAUD_DENY" />
+  <bpmn:process id="payment_saga" name="OrchestrPay Payment Saga" isExecutable="true">
+    <bpmn:startEvent id="start_payment_created" name="PAYMENT_CREATED">
+      <bpmn:outgoing>flow_start_to_authorize</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="task_authorize_funds" name="AUTHORIZE FUNDS (hold at PSP)" camunda:type="external" camunda:topic="psp.authorize">
+      <bpmn:incoming>flow_start_to_authorize</bpmn:incoming>
+      <bpmn:outgoing>flow_authorize_to_gw_auth</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="gw_auth_ok" name="AUTH OK?">
+      <bpmn:incoming>flow_authorize_to_gw_auth</bpmn:incoming>
+      <bpmn:outgoing>flow_auth_yes_to_fraud</bpmn:outgoing>
+      <bpmn:outgoing>flow_auth_no_to_release1</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="task_release_auth_1" name="RELEASE AUTHORIZATION" camunda:type="external" camunda:topic="psp.release">
+      <bpmn:incoming>flow_auth_no_to_release1</bpmn:incoming>
+      <bpmn:outgoing>flow_release1_to_notify_fail1</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_notify_fail_1" name="SEND NOTIFICATION FAIL (client)" camunda:type="external" camunda:topic="notify.fail">
+      <bpmn:incoming>flow_release1_to_notify_fail1</bpmn:incoming>
+      <bpmn:outgoing>Flow_0ppmhg7</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_cancelled_1" name="CANCELLED">
+      <bpmn:incoming>Flow_0ppmhg7</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="task_fraud_check" name="FRAUD CHECK (internal + external)" camunda:type="external" camunda:topic="fraud.check">
+      <bpmn:incoming>flow_auth_yes_to_fraud</bpmn:incoming>
+      <bpmn:outgoing>flow_fraud_to_gw_decision</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="gw_fraud_decision" name="ALLOW / DENY / REVIEW">
+      <bpmn:incoming>flow_fraud_to_gw_decision</bpmn:incoming>
+      <bpmn:outgoing>flow_fraud_allow_to_merge_approved</bpmn:outgoing>
+      <bpmn:outgoing>flow_fraud_deny_to_release2</bpmn:outgoing>
+      <bpmn:outgoing>Flow_1bg9sdt</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="task_release_auth_2" name="RELEASE AUTHORIZATION" camunda:type="external" camunda:topic="psp.release">
+      <bpmn:incoming>flow_fraud_deny_to_release2</bpmn:incoming>
+      <bpmn:outgoing>Flow_108ac0z</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_notify_security" name="NOTIFY SECURITY" camunda:type="external" camunda:topic="sec.alert">
+      <bpmn:incoming>Flow_108ac0z</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_sec_to_notify_fail2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_notify_fail_2" name="SEND NOTIFICATION FAIL (client)" camunda:type="external" camunda:topic="notify.fail">
+      <bpmn:incoming>flow_notify_sec_to_notify_fail2</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_fail2_to_cancelled2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_cancelled_2" name="CANCELLED">
+      <bpmn:incoming>flow_notify_fail2_to_cancelled2</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:eventBasedGateway id="ebgw_wait_review_or_cutoff" name="WAIT REVIEW or CUTOFF">
+      <bpmn:incoming>Flow_1bg9sdt</bpmn:incoming>
+      <bpmn:outgoing>flow_ebgw_to_review_allow</bpmn:outgoing>
+      <bpmn:outgoing>flow_ebgw_to_review_deny</bpmn:outgoing>
+      <bpmn:outgoing>flow_ebgw_to_cutoff</bpmn:outgoing>
+    </bpmn:eventBasedGateway>
+    <bpmn:intermediateCatchEvent id="ice_review_allow" name="REVIEW ALLOW">
+      <bpmn:incoming>flow_ebgw_to_review_allow</bpmn:incoming>
+      <bpmn:outgoing>flow_review_allow_to_merge_approved</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="msg_review_allow" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="ice_review_deny" name="REVIEW DENY">
+      <bpmn:incoming>flow_ebgw_to_review_deny</bpmn:incoming>
+      <bpmn:outgoing>Flow_0c86g7s</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="msg_review_deny" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="ice_cutoff" name="CUTOFF EXPIRED">
+      <bpmn:incoming>flow_ebgw_to_cutoff</bpmn:incoming>
+      <bpmn:outgoing>flow_cutoff_to_merge_approved</bpmn:outgoing>
+      <bpmn:timerEventDefinition>
+        <bpmn:timeDuration>PT20M</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:intermediateCatchEvent>
+    <bpmn:serviceTask id="task_release_auth_3" name="RELEASE AUTHORIZATION" camunda:type="external" camunda:topic="psp.release">
+      <bpmn:incoming>Flow_0c86g7s</bpmn:incoming>
+      <bpmn:outgoing>Flow_1k0ldie</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_cancelled_3" name="CANCELLED">
+      <bpmn:incoming>Flow_1k0ldie</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="gw_approved_merge" name="APPROVED (pivot)">
+      <bpmn:incoming>flow_fraud_allow_to_merge_approved</bpmn:incoming>
+      <bpmn:incoming>flow_review_allow_to_merge_approved</bpmn:incoming>
+      <bpmn:incoming>flow_cutoff_to_merge_approved</bpmn:incoming>
+      <bpmn:outgoing>flow_approved_to_capture</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="task_capture_funds" name="CAPTURE FUNDS" camunda:type="external" camunda:topic="psp.capture">
+      <bpmn:incoming>flow_approved_to_capture</bpmn:incoming>
+      <bpmn:outgoing>flow_capture_to_gw_ok</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="gw_capture_ok" name="CAPTURE OK?">
+      <bpmn:incoming>flow_capture_to_gw_ok</bpmn:incoming>
+      <bpmn:outgoing>flow_capture_yes_to_payout</bpmn:outgoing>
+      <bpmn:outgoing>flow_capture_no_to_refund1</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="task_refund_or_release" name="REFUND PAYMENT (if partial) / RELEASE HOLD" camunda:type="external" camunda:topic="psp.refundOrRelease">
+      <bpmn:incoming>flow_capture_no_to_refund1</bpmn:incoming>
+      <bpmn:outgoing>flow_refund1_to_notify_fail3</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_notify_fail_3" name="SEND NOTIFICATION FAIL" camunda:type="external" camunda:topic="notify.fail">
+      <bpmn:incoming>flow_refund1_to_notify_fail3</bpmn:incoming>
+      <bpmn:outgoing>Flow_0w4u1e1</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_cancelled_4" name="CANCELLED/REFUNDED">
+      <bpmn:incoming>Flow_0w4u1e1</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="task_payout" name="PAYOUT TO MERCHANT" camunda:type="external" camunda:topic="payout.execute">
+      <bpmn:incoming>flow_capture_yes_to_payout</bpmn:incoming>
+      <bpmn:outgoing>flow_payout_to_gw_ok</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_refund_postfacto" name="REFUND PAYMENT" camunda:type="external" camunda:topic="psp.refund">
+      <bpmn:incoming>flow_boundary_to_refund_postfacto</bpmn:incoming>
+      <bpmn:outgoing>flow_refund_postfacto_to_end</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_refunded_postfacto" name="REFUNDED">
+      <bpmn:incoming>flow_refund_postfacto_to_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="gw_payout_ok" name="PAYOUT OK?">
+      <bpmn:incoming>flow_payout_to_gw_ok</bpmn:incoming>
+      <bpmn:outgoing>flow_payout_yes_to_fork</bpmn:outgoing>
+      <bpmn:outgoing>flow_payout_no_to_refund2</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="task_refund_after_payout_fail" name="REFUND PAYMENT" camunda:type="external" camunda:topic="psp.refund">
+      <bpmn:incoming>flow_payout_no_to_refund2</bpmn:incoming>
+      <bpmn:outgoing>flow_refund2_to_ledger_reversal</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_post_ledger_reversal" name="POST LEDGER REVERSAL" camunda:type="external" camunda:topic="ledger.reversal">
+      <bpmn:incoming>flow_refund2_to_ledger_reversal</bpmn:incoming>
+      <bpmn:outgoing>Flow_1oethoh</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_notify_fail_4" name="SEND NOTIFICATION FAIL" camunda:type="external" camunda:topic="notify.fail">
+      <bpmn:incoming>Flow_1oethoh</bpmn:incoming>
+      <bpmn:outgoing>flow_notify_fail4_to_end_refunded</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="end_refunded" name="REFUNDED">
+      <bpmn:incoming>flow_notify_fail4_to_end_refunded</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:parallelGateway id="pgw_success_fork" name="SUCCESS fork">
+      <bpmn:incoming>flow_payout_yes_to_fork</bpmn:incoming>
+      <bpmn:outgoing>Flow_1pb1e5r</bpmn:outgoing>
+      <bpmn:outgoing>Flow_0755myp</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:serviceTask id="task_notify_ok" name="SEND NOTIFICATION OK" camunda:type="external" camunda:topic="notify.success">
+      <bpmn:incoming>Flow_1pb1e5r</bpmn:incoming>
+      <bpmn:outgoing>Flow_03n2sy2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="task_post_ledger_entry" name="POST LEDGER ENTRY" camunda:type="external" camunda:topic="ledger.post">
+      <bpmn:incoming>Flow_0755myp</bpmn:incoming>
+      <bpmn:outgoing>Flow_1oflw2k</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="pgw_success_join" name="SUCCESS join">
+      <bpmn:incoming>Flow_03n2sy2</bpmn:incoming>
+      <bpmn:incoming>Flow_1oflw2k</bpmn:incoming>
+      <bpmn:outgoing>Flow_11ejvj7</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:endEvent id="end_paid_out" name="PAID OUT">
+      <bpmn:incoming>Flow_11ejvj7</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="flow_start_to_authorize" sourceRef="start_payment_created" targetRef="task_authorize_funds" />
+    <bpmn:sequenceFlow id="flow_authorize_to_gw_auth" sourceRef="task_authorize_funds" targetRef="gw_auth_ok" />
+    <bpmn:sequenceFlow id="flow_auth_yes_to_fraud" sourceRef="gw_auth_ok" targetRef="task_fraud_check">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${authOk}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_auth_no_to_release1" sourceRef="gw_auth_ok" targetRef="task_release_auth_1">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${!authOk}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_release1_to_notify_fail1" sourceRef="task_release_auth_1" targetRef="task_notify_fail_1" />
+    <bpmn:sequenceFlow id="flow_fraud_to_gw_decision" sourceRef="task_fraud_check" targetRef="gw_fraud_decision" />
+    <bpmn:sequenceFlow id="flow_fraud_allow_to_merge_approved" sourceRef="gw_fraud_decision" targetRef="gw_approved_merge">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${fraudDecision == "ALLOW"}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_fraud_deny_to_release2" sourceRef="gw_fraud_decision" targetRef="task_release_auth_2">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${fraudDecision == "DENY"}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_notify_sec_to_notify_fail2" sourceRef="task_notify_security" targetRef="task_notify_fail_2" />
+    <bpmn:sequenceFlow id="flow_notify_fail2_to_cancelled2" sourceRef="task_notify_fail_2" targetRef="end_cancelled_2" />
+    <bpmn:sequenceFlow id="flow_ebgw_to_review_allow" sourceRef="ebgw_wait_review_or_cutoff" targetRef="ice_review_allow" />
+    <bpmn:sequenceFlow id="flow_ebgw_to_review_deny" sourceRef="ebgw_wait_review_or_cutoff" targetRef="ice_review_deny" />
+    <bpmn:sequenceFlow id="flow_ebgw_to_cutoff" sourceRef="ebgw_wait_review_or_cutoff" targetRef="ice_cutoff" />
+    <bpmn:sequenceFlow id="flow_review_allow_to_merge_approved" sourceRef="ice_review_allow" targetRef="gw_approved_merge" />
+    <bpmn:sequenceFlow id="flow_cutoff_to_merge_approved" sourceRef="ice_cutoff" targetRef="gw_approved_merge" />
+    <bpmn:sequenceFlow id="flow_approved_to_capture" sourceRef="gw_approved_merge" targetRef="task_capture_funds" />
+    <bpmn:sequenceFlow id="flow_capture_to_gw_ok" sourceRef="task_capture_funds" targetRef="gw_capture_ok" />
+    <bpmn:sequenceFlow id="flow_capture_yes_to_payout" sourceRef="gw_capture_ok" targetRef="task_payout">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${captureOk}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_capture_no_to_refund1" sourceRef="gw_capture_ok" targetRef="task_refund_or_release">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${!captureOk}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_refund1_to_notify_fail3" sourceRef="task_refund_or_release" targetRef="task_notify_fail_3" />
+    <bpmn:sequenceFlow id="flow_payout_to_gw_ok" sourceRef="task_payout" targetRef="gw_payout_ok" />
+    <bpmn:sequenceFlow id="flow_payout_yes_to_fork" sourceRef="gw_payout_ok" targetRef="pgw_success_fork">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${payoutOk}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_payout_no_to_refund2" sourceRef="gw_payout_ok" targetRef="task_refund_after_payout_fail">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${!payoutOk}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="flow_boundary_to_refund_postfacto" sourceRef="be_post_facto_deny" targetRef="task_refund_postfacto" />
+    <bpmn:sequenceFlow id="flow_refund_postfacto_to_end" sourceRef="task_refund_postfacto" targetRef="end_refunded_postfacto" />
+    <bpmn:sequenceFlow id="flow_refund2_to_ledger_reversal" sourceRef="task_refund_after_payout_fail" targetRef="task_post_ledger_reversal" />
+    <bpmn:sequenceFlow id="flow_notify_fail4_to_end_refunded" sourceRef="task_notify_fail_4" targetRef="end_refunded" />
+    <bpmn:sequenceFlow id="Flow_0ppmhg7" sourceRef="task_notify_fail_1" targetRef="end_cancelled_1" />
+    <bpmn:sequenceFlow id="Flow_108ac0z" sourceRef="task_release_auth_2" targetRef="task_notify_security" />
+    <bpmn:sequenceFlow id="Flow_1k0ldie" sourceRef="task_release_auth_3" targetRef="end_cancelled_3" />
+    <bpmn:sequenceFlow id="Flow_0c86g7s" sourceRef="ice_review_deny" targetRef="task_release_auth_3" />
+    <bpmn:sequenceFlow id="Flow_1pb1e5r" sourceRef="pgw_success_fork" targetRef="task_notify_ok" />
+    <bpmn:sequenceFlow id="Flow_03n2sy2" sourceRef="task_notify_ok" targetRef="pgw_success_join" />
+    <bpmn:sequenceFlow id="Flow_0w4u1e1" sourceRef="task_notify_fail_3" targetRef="end_cancelled_4" />
+    <bpmn:intermediateCatchEvent id="be_post_facto_deny" name="POST-FACTO FRAUD DENY">
+      <bpmn:outgoing>flow_boundary_to_refund_postfacto</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_1lpeezv" messageRef="msg_post_facto_deny" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:sequenceFlow id="Flow_1oethoh" sourceRef="task_post_ledger_reversal" targetRef="task_notify_fail_4" />
+    <bpmn:sequenceFlow id="Flow_1oflw2k" sourceRef="task_post_ledger_entry" targetRef="pgw_success_join" />
+    <bpmn:sequenceFlow id="Flow_0755myp" sourceRef="pgw_success_fork" targetRef="task_post_ledger_entry" />
+    <bpmn:sequenceFlow id="Flow_11ejvj7" sourceRef="pgw_success_join" targetRef="end_paid_out" />
+    <bpmn:sequenceFlow id="Flow_1bg9sdt" sourceRef="gw_fraud_decision" targetRef="ebgw_wait_review_or_cutoff" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_payment">
+    <bpmndi:BPMNPlane id="BPMNPlane_payment" bpmnElement="payment_saga">
+      <bpmndi:BPMNShape id="DI_task_authorize" bpmnElement="task_authorize_funds">
+        <dc:Bounds x="280" y="500" width="160" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_gw_auth" bpmnElement="gw_auth_ok" isMarkerVisible="true">
+        <dc:Bounds x="470" y="515" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="467" y="491" width="55" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_fraud" bpmnElement="task_fraud_check">
+        <dc:Bounds x="550" y="500" width="200" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_gw_fraud" bpmnElement="gw_fraud_decision" isMarkerVisible="true">
+        <dc:Bounds x="780" y="515" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="762" y="575" width="85" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_capture" bpmnElement="task_capture_funds">
+        <dc:Bounds x="1140" y="400" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_gw_capture_ok" bpmnElement="gw_capture_ok" isMarkerVisible="true">
+        <dc:Bounds x="1330" y="415" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1316" y="391" width="78" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_release2" bpmnElement="task_release_auth_2">
+        <dc:Bounds x="720" y="220" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_release1" bpmnElement="task_release_auth_1">
+        <dc:Bounds x="410" y="640" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_notify_fail1" bpmnElement="task_notify_fail_1">
+        <dc:Bounds x="400" y="770" width="190" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_cancelled1" bpmnElement="end_cancelled_1">
+        <dc:Bounds x="477" y="892" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="462" y="928" width="67" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_notify_fail2" bpmnElement="task_notify_fail_2">
+        <dc:Bounds x="1165" y="220" width="190" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_ice_deny" bpmnElement="ice_review_deny">
+        <dc:Bounds x="922" y="672" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="901" y="708" width="78" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_cancelled2" bpmnElement="end_cancelled_2">
+        <dc:Bounds x="1412" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1397" y="282" width="67" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_notify_sec" bpmnElement="task_notify_security">
+        <dc:Bounds x="945" y="220" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_start" bpmnElement="start_payment_created">
+        <dc:Bounds x="182" y="527" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="159" y="563" width="82" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_refund_or_release" bpmnElement="task_refund_or_release">
+        <dc:Bounds x="1365" y="518" width="210" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_gw_approved" bpmnElement="gw_approved_merge" isMarkerVisible="true">
+        <dc:Bounds x="1035" y="470" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1094.5" y="481" width="61" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_refund_pf" bpmnElement="task_refund_postfacto">
+        <dc:Bounds x="1600" y="215" width="180" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_pf" bpmnElement="end_refunded_postfacto">
+        <dc:Bounds x="1672" y="102" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1659" y="78" width="62" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_ebgw_review" bpmnElement="ebgw_wait_review_or_cutoff" isMarkerVisible="true">
+        <dc:Bounds x="860" y="515" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="841" y="477.5" width="87" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_payout" bpmnElement="task_payout">
+        <dc:Bounds x="1410" y="400" width="190" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_ice_cutoff" bpmnElement="ice_cutoff">
+        <dc:Bounds x="972" y="540" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="966" y="576" width="49" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_ice_allow" bpmnElement="ice_review_allow">
+        <dc:Bounds x="972" y="420" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="948" y="456" width="85" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_release3" bpmnElement="task_release_auth_3">
+        <dc:Bounds x="1005" y="650" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_cancelled3" bpmnElement="end_cancelled_3">
+        <dc:Bounds x="1222" y="672" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1207" y="708" width="67" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_notify_fail3" bpmnElement="task_notify_fail_3">
+        <dc:Bounds x="1375" y="620" width="190" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_cancelled4" bpmnElement="end_cancelled_4">
+        <dc:Bounds x="1452" y="732" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1431" y="768" width="79" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_0l9c5sr_di" bpmnElement="be_post_facto_deny">
+        <dc:Bounds x="1542" y="367" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1524" y="403" width="73" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_refund2" bpmnElement="task_refund_after_payout_fail">
+        <dc:Bounds x="1700" y="500" width="180" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_ledger_rev" bpmnElement="task_post_ledger_reversal">
+        <dc:Bounds x="1915" y="500" width="200" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_notify_fail4" bpmnElement="task_notify_fail_4">
+        <dc:Bounds x="2145" y="500" width="190" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_refunded" bpmnElement="end_refunded">
+        <dc:Bounds x="2372" y="522" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2359" y="498" width="62" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_end_paid_out" bpmnElement="end_paid_out">
+        <dc:Bounds x="2122" y="397" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2114" y="433" width="52" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_pgw_join" bpmnElement="pgw_success_join" isMarkerVisible="true">
+        <dc:Bounds x="2015" y="390" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2003" y="440" width="74" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_notify_ok" bpmnElement="task_notify_ok">
+        <dc:Bounds x="1945" y="265" width="190" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_task_ledger_entry" bpmnElement="task_post_ledger_entry">
+        <dc:Bounds x="1805" y="380" width="190" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_gw_payout_ok" bpmnElement="gw_payout_ok" isMarkerVisible="true">
+        <dc:Bounds x="1635" y="415" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1694.5" y="433" width="69" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DI_pgw_fork" bpmnElement="pgw_success_fork" isMarkerVisible="true">
+        <dc:Bounds x="1725" y="345" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1785" y="363" width="76" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="DI_flow_start_to_authorize" bpmnElement="flow_start_to_authorize">
+        <di:waypoint x="218" y="544" />
+        <di:waypoint x="280" y="544" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_authorize_to_gw_auth" bpmnElement="flow_authorize_to_gw_auth">
+        <di:waypoint x="440" y="540" />
+        <di:waypoint x="470" y="540" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_auth_yes_to_fraud" bpmnElement="flow_auth_yes_to_fraud">
+        <di:waypoint x="520" y="540" />
+        <di:waypoint x="550" y="540" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_auth_no_to_release1" bpmnElement="flow_auth_no_to_release1">
+        <di:waypoint x="495" y="565" />
+        <di:waypoint x="495" y="640" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_release1_to_notify_fail1" bpmnElement="flow_release1_to_notify_fail1">
+        <di:waypoint x="495" y="720" />
+        <di:waypoint x="495" y="770" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_fraud_to_gw_decision" bpmnElement="flow_fraud_to_gw_decision">
+        <di:waypoint x="750" y="540" />
+        <di:waypoint x="780" y="540" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_fraud_allow_to_merge_approved" bpmnElement="flow_fraud_allow_to_merge_approved">
+        <di:waypoint x="805" y="515" />
+        <di:waypoint x="805" y="495" />
+        <di:waypoint x="1035" y="495" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_fraud_deny_to_release2" bpmnElement="flow_fraud_deny_to_release2">
+        <di:waypoint x="805" y="515" />
+        <di:waypoint x="805" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_notify_sec_to_notify_fail2" bpmnElement="flow_notify_sec_to_notify_fail2">
+        <di:waypoint x="1115" y="260" />
+        <di:waypoint x="1165" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_notify_fail2_to_cancelled2" bpmnElement="flow_notify_fail2_to_cancelled2">
+        <di:waypoint x="1355" y="260" />
+        <di:waypoint x="1412" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_ebgw_to_review_allow" bpmnElement="flow_ebgw_to_review_allow">
+        <di:waypoint x="910" y="540" />
+        <di:waypoint x="910" y="438" />
+        <di:waypoint x="972" y="438" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_ebgw_to_review_deny" bpmnElement="flow_ebgw_to_review_deny">
+        <di:waypoint x="885" y="565" />
+        <di:waypoint x="885" y="690" />
+        <di:waypoint x="922" y="690" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_ebgw_to_cutoff" bpmnElement="flow_ebgw_to_cutoff">
+        <di:waypoint x="910" y="540" />
+        <di:waypoint x="941" y="540" />
+        <di:waypoint x="941" y="558" />
+        <di:waypoint x="972" y="558" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_review_allow_to_merge_approved" bpmnElement="flow_review_allow_to_merge_approved">
+        <di:waypoint x="1008" y="437" />
+        <di:waypoint x="1060" y="437" />
+        <di:waypoint x="1060" y="470" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_cutoff_to_merge_approved" bpmnElement="flow_cutoff_to_merge_approved">
+        <di:waypoint x="1008" y="558" />
+        <di:waypoint x="1060" y="558" />
+        <di:waypoint x="1060" y="520" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_approved_to_capture" bpmnElement="flow_approved_to_capture">
+        <di:waypoint x="1060" y="470" />
+        <di:waypoint x="1060" y="426" />
+        <di:waypoint x="1140" y="426" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_capture_to_gw_ok" bpmnElement="flow_capture_to_gw_ok">
+        <di:waypoint x="1310" y="440" />
+        <di:waypoint x="1330" y="440" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_capture_yes_to_payout" bpmnElement="flow_capture_yes_to_payout">
+        <di:waypoint x="1380" y="440" />
+        <di:waypoint x="1410" y="440" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_capture_no_to_refund1" bpmnElement="flow_capture_no_to_refund1">
+        <di:waypoint x="1355" y="465" />
+        <di:waypoint x="1355" y="492" />
+        <di:waypoint x="1470" y="492" />
+        <di:waypoint x="1470" y="518" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_refund1_to_notify_fail3" bpmnElement="flow_refund1_to_notify_fail3">
+        <di:waypoint x="1470" y="598" />
+        <di:waypoint x="1470" y="620" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_payout_to_gw_ok" bpmnElement="flow_payout_to_gw_ok">
+        <di:waypoint x="1600" y="440" />
+        <di:waypoint x="1635" y="440" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_payout_yes_to_fork" bpmnElement="flow_payout_yes_to_fork">
+        <di:waypoint x="1660" y="415" />
+        <di:waypoint x="1660" y="370" />
+        <di:waypoint x="1725" y="370" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_payout_no_to_refund2" bpmnElement="flow_payout_no_to_refund2">
+        <di:waypoint x="1660" y="465" />
+        <di:waypoint x="1660" y="545" />
+        <di:waypoint x="1700" y="545" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_boundary_to_refund_postfacto" bpmnElement="flow_boundary_to_refund_postfacto">
+        <di:waypoint x="1560" y="367" />
+        <di:waypoint x="1560" y="250" />
+        <di:waypoint x="1600" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_refund_postfacto_to_end" bpmnElement="flow_refund_postfacto_to_end">
+        <di:waypoint x="1690" y="215" />
+        <di:waypoint x="1690" y="138" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_refund2_to_ledger_reversal" bpmnElement="flow_refund2_to_ledger_reversal">
+        <di:waypoint x="1880" y="540" />
+        <di:waypoint x="1915" y="540" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DI_flow_notify_fail4_to_end_refunded" bpmnElement="flow_notify_fail4_to_end_refunded">
+        <di:waypoint x="2335" y="540" />
+        <di:waypoint x="2372" y="540" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_0ppmhg7_di" bpmnElement="Flow_0ppmhg7">
+        <di:waypoint x="495" y="850" />
+        <di:waypoint x="495" y="892" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_108ac0z_di" bpmnElement="Flow_108ac0z">
+        <di:waypoint x="890" y="260" />
+        <di:waypoint x="945" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_1k0ldie_di" bpmnElement="Flow_1k0ldie">
+        <di:waypoint x="1175" y="690" />
+        <di:waypoint x="1222" y="690" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_0c86g7s_di" bpmnElement="Flow_0c86g7s">
+        <di:waypoint x="958" y="690" />
+        <di:waypoint x="1005" y="690" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_1pb1e5r_di" bpmnElement="Flow_1pb1e5r">
+        <di:waypoint x="1750" y="345" />
+        <di:waypoint x="1750" y="300" />
+        <di:waypoint x="1945" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_03n2sy2_di" bpmnElement="Flow_03n2sy2">
+        <di:waypoint x="2040" y="335" />
+        <di:waypoint x="2040" y="390" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_0w4u1e1_di" bpmnElement="Flow_0w4u1e1">
+        <di:waypoint x="1470" y="700" />
+        <di:waypoint x="1470" y="732" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_1oethoh_di" bpmnElement="Flow_1oethoh">
+        <di:waypoint x="2115" y="540" />
+        <di:waypoint x="2145" y="540" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_1oflw2k_di" bpmnElement="Flow_1oflw2k">
+        <di:waypoint x="1995" y="415" />
+        <di:waypoint x="2015" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_0755myp_di" bpmnElement="Flow_0755myp">
+        <di:waypoint x="1750" y="395" />
+        <di:waypoint x="1750" y="415" />
+        <di:waypoint x="1805" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_11ejvj7_di" bpmnElement="Flow_11ejvj7">
+        <di:waypoint x="2065" y="415" />
+        <di:waypoint x="2122" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_1bg9sdt_di" bpmnElement="Flow_1bg9sdt">
+        <di:waypoint x="830" y="540" />
+        <di:waypoint x="860" y="540" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
